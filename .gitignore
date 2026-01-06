@@ -1,0 +1,55 @@
+# Large data files
+vec_db_cache/
+*.db
+*.tar.gz
+*.log
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+TRAG-cuckoofilter/build/
+lab-1806-vec-db-main/target/
+
+# Large datasets
+datasets/raw/
+datasets/triviaqa-rc/
+datasets/unified/
+extracted_data/
+
+# Cache directories
+entity_forest_cache/
+abstract_forest_cache/
+
+# Large text files
+*.txt
+!README.txt
+!requirements.txt
+triviaqa_wikipedia_entities_list.txt
+build_wikipedia_abstracts.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.bak
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# JSON data files (large)
+*.json
+!package.json
+!tsconfig.json
+!*.config.json

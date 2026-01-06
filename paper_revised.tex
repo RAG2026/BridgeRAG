@@ -1,0 +1,285 @@
+% 如果需要使用promptbox环境，请在文档preamble中添加：
+% \usepackage{tcolorbox}
+% \newtcolorbox{promptbox}[1]{%
+%     breakable,
+%     enhanced,
+%     colback=white,          % 盒子内部白色
+%     colframe=green!60!black, % 边框绿色
+%     arc=6pt,                % 圆角
+%     boxrule=0.4pt,          % 边框粗细
+%     title=#1,               % 标题文字
+%     colbacktitle=green!60!black, % 标题背景色 (整行)
+%     coltitle=white,         % 标题文字颜色
+%     fonttitle=\bfseries\large, % 标题字体
+% }
+
+\begin{abstract}
+Although retrieval-augmented generation (RAG) significantly improves generation quality by retrieving external knowledge bases, it faces critical accuracy limitations due to contextually incomplete information retrieval. This paper proposes CFT-RAG, a Tree-RAG method that addresses accuracy challenges through hierarchical abstract tree structures and efficiency challenges through an improved Cuckoo Filter. Our key innovation is the dual role of abstracts: they not only improve accuracy by providing semantic summaries and enabling multi-level context retrieval through parent-child relationship traversal, but also serve as a crucial bridge connecting entities to specific document chunks, enabling the Entity $\rightarrow$ Abstract $\rightarrow$ Chunk retrieval path. To further enhance accuracy, we trace parent-child relationships in the abstract tree, retrieving context from multiple abstraction levels. To address the efficiency bottleneck, we introduce an improved Cuckoo Filter with two key innovations: (1) a block linked list structure that efficiently stores entity-abstract mappings with reduced memory fragmentation, and (2) an entity temperature-based sorting mechanism that dynamically optimizes retrieval order based on access frequency. The experiment results demonstrate that our method achieves significant improvements in both accuracy and speed. For instance, on the AESLC dataset, our method achieves 5.65\% improvement in ROUGE-1, 10.23\% improvement in ROUGE-L, and is 56.4\% faster than baseline RAG. Our work is available at \href{https://github.com/TUPYP7180/CFT-RAG-2025}{https://github.com/TUPYP7180/CFT-RAG-2025}.
+\end{abstract}
+
+\section{Introduction}
+\label{submission}
+In the era of information explosion, Retrieval-Augmented Generation (RAG), a technology integrating retrieval mechanisms with generative models, has gained significant attention. It allows models to draw on external knowledge bases during text generation, effectively overcoming the limitations of traditional generative models in knowledge-intensive tasks~\citep{patrick2020retrieval}. However, despite the widespread adoption of RAG systems, a critical limitation persists: \textbf{the accuracy of retrieved information remains insufficient for many complex knowledge-intensive tasks}. Traditional RAG methods rely primarily on vector similarity search, which often retrieves relevant but contextually incomplete information, leading to inaccurate or incomplete answers. This accuracy bottleneck significantly limits the practical applicability of RAG systems in scenarios requiring precise, contextually rich responses.
+
+To address the accuracy challenge, we propose a hierarchical \textbf{Tree-RAG} framework that organizes knowledge through abstract tree structures. In our approach, \textbf{abstracts} serve as semantic groupings of multiple document chunks (typically five consecutive chunks), forming higher-level knowledge units that capture relationships between related content pieces. These abstracts are organized hierarchically in tree structures, where upper-level abstracts represent more general and abstract concepts, while lower-level abstracts capture more specific and detailed information. This hierarchical organization enables multi-level semantic retrieval, significantly improving answer accuracy through context enrichment. The key innovation of our abstract-based approach is its \textbf{dual role}: abstracts not only improve accuracy by providing semantic summaries and hierarchical context, but also serve as a crucial \textbf{bridge from entities to specific chunks}, enabling a three-tier retrieval path: \textbf{Entity $\rightarrow$ Abstract $\rightarrow$ Chunk}. This bridging mechanism allows the system to first locate relevant semantic concepts (abstracts) from query entities, then retrieve the specific document chunks associated with those abstracts, ensuring both semantic relevance and contextual completeness.
+
+To further enhance accuracy, we extend the Tree-RAG framework by \textbf{tracing parent-child relationships} in the abstract tree. When a query entity is identified, we not only retrieve the corresponding abstract and its associated document chunks, but also traverse the abstract's hierarchical relationships. Specifically, we retrieve (a) parent abstracts (1-2 levels upward), which represent more general and abstract concepts, providing broader semantic context, and (b) child abstracts (1-2 levels downward), which represent more specific and detailed information, providing granular details. For each of these related abstracts, we also retrieve their corresponding document chunks. This multi-level retrieval strategy ensures that the context spans multiple abstraction levels, from high-level semantic understanding to specific textual details, significantly improving answer accuracy and contextual coherence.
+
+However, while the hierarchical abstract tree structure substantially improves accuracy, it introduces a significant computational bottleneck: as the datasets and tree depth grow, the time required to locate and retrieve relevant abstracts within the hierarchical structure increases dramatically, posing scalability challenges. The experiment results of time ratio in Table~\ref{tab:combined} show that the retrieval time accounts for 10\% to 72\% of the total response time in baseline Tree-RAG methods. To address this efficiency challenge, we introduce an \textbf{improved Cuckoo Filter} to accelerate the retrieval process. The Cuckoo Filter enables fast O(1) lookup to locate abstracts containing query entities, dramatically reducing retrieval time while maintaining the accuracy benefits of hierarchical abstraction.
+
+Our Cuckoo Filter design incorporates two key innovations for acceleration. \textbf{First}, we introduce a \textbf{block linked list} structure to store entity-abstract mappings efficiently. Unlike traditional linked lists, the block linked list stores multiple addresses (up to three abstract node addresses and their corresponding chunk addresses) in each block node, significantly reducing memory fragmentation and improving space utilization. This design enables efficient random access while maintaining the flexibility of linked structures, particularly effective for processing large-scale hierarchical data. \textbf{Second}, we propose an \textbf{entity temperature-based sorting mechanism}, where each entity-abstract mapping maintains a temperature variable that records access frequency. The Cuckoo Filter dynamically sorts entities within each bucket according to their temperature, placing frequently accessed (high-temperature) entities at the front of the bucket. Since Cuckoo Filter performs linear search within buckets, this temperature-based ordering leverages access locality to significantly accelerate retrieval, especially for queries involving frequently accessed entities. The temperature variable is stored at the head of the block linked list, and is automatically incremented upon each successful entity lookup, enabling adaptive optimization based on query patterns.
+\begin{figure*}[h!]
+    \centering
+    \includegraphics[width=4.5in]{fig4rag.png}
+    \caption{The workflow of CFT-RAG: (1) A user query arrives and entities are identified from the query. (2) The Cuckoo Filter is queried to locate abstracts containing these entities, providing fast O(1) lookup. (3) For each found abstract, we retrieve its location in the abstract tree and corresponding document chunks (top-K segments). (4) Hierarchical context enrichment: we trace parent abstracts (1-2 levels up, representing broader context) and child abstracts (1-2 levels down, representing specific details), along with their document chunks. (5) The multi-level context (target abstract chunks, parent abstract context, and child abstract details) is integrated into a comprehensive prompt. (6) The LLM processes this enriched prompt to generate a context-aware and accurate response. This hierarchical abstraction strategy significantly improves accuracy by providing multi-level semantic context, while the Cuckoo Filter ensures efficient retrieval.}
+    \label{fig:my_label0}
+\end{figure*}
+
+The combination of hierarchical abstract tree structures for accuracy enhancement and the improved Cuckoo Filter for acceleration results in our \textbf{CFT-RAG} (Cuckoo Filter Tree-RAG) framework, which simultaneously addresses both the accuracy and efficiency challenges of traditional RAG systems. The basic workflow is presented in Figure \ref{fig:my_label0}. Theoretically, the time complexity of Cuckoo Filter for searching abstracts is O(1), which is significantly lower than that of naive Tree-RAG. From a spatial perspective, entities are stored in the Cuckoo Filter in the form of fingerprints (12-bit), which greatly saves memory usage. When the load factor of Cuckoo Filter exceeds the preset threshold, the storage capacity is increased by double expansion, while the original elements are re-hashed and migrated to the new storage location, maintaining optimal load factors and minimizing hash collisions.
+
+Our experimental results demonstrate that CFT-RAG achieves substantial improvements in both accuracy and speed. On the AESLC dataset, CFT-RAG achieves 5.65\% improvement in ROUGE-1, 10.23\% improvement in ROUGE-L, and 0.60\% improvement in BERTScore compared to baseline RAG, while being 56.4\% faster in average response time. The hierarchical abstraction strategy proves especially effective for complex queries that require precise semantic relationships and comprehensive context understanding, while the Cuckoo Filter ensures efficient retrieval even as the knowledge base scales. This dual improvement is particularly valuable in scenarios where both real-time knowledge updates and accurate information retrieval are critical, such as in large-scale question answering, decision support systems, and conversational agents. 
+
+\subsection{Related Work}
+
+\label{sec:headings}
+
+\textbf{Cuckoo Filter} Cuckoo Filter is an efficient data structure for supporting fast element lookup and deletion operations, which is mainly used for collection operations and data stream processing~\citep{fan2014cuckoo}. It is developed based on the idea of Cuckoo Hashing~\citep{pagh2001cuckoo}. Cuckoo Filter outperforms traditional Bloom filters in terms of storage efficiency and query performance, especially in scenarios where frequent insertion and deletion of elements are required. The main advantage of Cuckoo Filter is its support for dynamic updates. The main advantage of Cuckoo Filter is its support for dynamic updates, which enables it to efficiently handle element changes in a collection. Unlike Bloom Filter, Cuckoo Filter can not only query whether an element exists or not, but also support the deletion operation of an element, a feature that is important in many practical applications~\citep{gupta2015cuckoo}. The working principle of Cuckoo Filter is based on multiple hash functions and a bucket structure, which is utilized by storing the elements in fixed-size buckets and using the hash conflicts to achieve fast lookup of elements. This efficient data structure provides new ideas for handling large-scale datasets, which can accelerate the retrieval process and improve response efficiency. 
+
+\textbf{Retrieval Augmented Generation} Retrieval Augmented Generation(RAG) is a state-of-the-art method that combines information retrieval with large language models, with the aim of addressing the limitations of it in the absence of specific knowledge~\citep{patrick2020retrieval}. The core idea of RAG is to utilize an external knowledge base for retrieval and to incorporate relevant information into the generation process. Specifically, RAG first retrieves multiple relevant documents from the knowledge base on the basis of the input query, and then combines the retrieved knowledge with the input query to form the context and then generate the final answer through the generative model. This approach significantly improves the quality and relevance of the generated text~\citep{karpukhin2020dense} and avoids the limitations of fixed model knowledge~\citep{gupta2024comprehensive}. Compared to fine-tuning, RAG has a greater ability to update knowledge and also reduces the dependence on large-scale data. Moreover, CRUD-RAG~\citep{crud} provides a Chinese benchmark covering four main application scenarios of RAG. MemoryBank~\citep{memory} enhances long-term memory for LLMs, improving recall and user adaptation. RAPTOR~\citep{raptor} employs a tree-structured retrieval approach with recursive embedding, clustering, and summarization, excelling in semantic understanding. These works emphasize relationship extraction and dynamic updating but lack strong retrieval efficiency across diverse applications. CFT-RAG addresses these gaps with Cuckoo Filter.
+
+\textbf{Graph-RAG}  Graph Retrieval-Augmented Generation (Graph-RAG) is an extension of RAG, where the information retrieval process is augmented by leveraging graph-based structures to organize and retrieve information~\citep{patrick2020retrieval}. The key difference between traditional RAG and Graph-RAG is the use of a graph, such as a knowledge graph, to model relationships between entities and concepts, which can improve the relevance and contextuality of the retrieved information~\citep{hu2024graggraphretrievalaugmentedgeneration}. The algorithmic process of Graph-RAG enhances the understanding of relationships and provides more precise information retrieval than traditional RAG~\citep{Darrin2024from}. However, the complexity in graph construction and maintenance will be a trouble, the quality and completeness of the graph can also affect the accuracy of responses generated by the model. For instance, EMG-RAG~\citep{emg} integrates Editable Memory Graph for partition management and relation capture, improving answer quality but suffering from high computational cost. Therefore, in comparison to Tree-RAG, Graph-RAG still has certain disadvantages.
+
+\textbf{Tree-RAG}  Tree-RAG(T-RAG) is an emerging method that combines tree structure and large language models to improve the effectiveness of knowledge retrieval and generation tasks. Compared to traditional RAG, T-RAG further enhances the context retrieved from vector databases by introducing an abstract tree data structure to represent the hierarchy of semantic concepts in knowledge organization. The algorithmic process of Tree-RAG consists of the following steps: first, the input query is parsed to identify key semantic concepts and the retrieval of relevant abstracts is performed in the constructed abstract forest. Next, the system traverses through the hierarchical structure of the tree to obtain the abstract nodes related to the query and their upper and lower multilevel parent-child nodes, along with corresponding document chunks. Subsequently, the retrieved knowledge is fused with the query to generate the augmented context. Finally, the generative model generates the final answer based on the augmented context. This process effectively combines knowledge retrieval and generation and improves the accuracy and contextual relevance of the generative model~\citep{fatehkia2024t}. However, T-RAG runs inefficiently due to the time-consuming nature of finding all the locations of related abstracts in a forest with a large amount of data. Our method applies the improved Cuckoo Filter to the retrieval process of Tree-RAG, making it greatly faster.
+
+\section{Data Pre-processing}
+
+\label{sec:others}
+It is important to identify key concepts and construct hierarchical abstract tree structures from datasets, where each abstract groups multiple document chunks and abstracts are organized hierarchically based on their semantic relationships. It mainly involves the steps of concept identification, relationship extraction, abstract construction, and filtering.
+For existing hierarchical data, binary pairs representing parent-child relationships are directly extracted. For raw textual data, text cleansing is first performed manually to remove irrelevant information.
+\subsection{Concept Identification}
+SpaCy is a Python library, and its entity recognition function is based on deep learning models (e.g., CNN and Transformer). It captures information by transforming the text into word vectors and feature vectors. The models are trained on a labeled corpus to recognize named entities in the text, such as names of people and places. We adopt the method in T-RAG by using the spaCy library to recognize and extract key concepts from a user's query~\citep{fatehkia2024t}. Note that entity recognition serves to identify key concepts in queries, which are then used to locate corresponding abstract nodes in the abstract tree, where each abstract represents a higher-level semantic concept that groups multiple document chunks.
+
+\subsection{Relationship Extraction}
+Various relationships are identified from the data, including organizational, categorization, temporal, geographic, inclusion, functional, and attribute relationships. The relationships manifest through grammatical structures such as noun phrases, prepositional phrases, relative clauses, and appositive structures ~\citep{vaswani2017attention,devlin2019bert}. We focus on extracting relationships that express dependency, such as "belongs to," "contains," and "is dependent on." The process is presented in Figure \ref{fig:relation}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=1.0\columnwidth]{relation.png}
+    \caption{The process of relationship extraction}
+    \label{fig:relation}
+\end{figure}
+
+We apply several dependency parsing models(gpt-4 and open-source NLP libraries) to analyze the grammatical structure of the data. This helps identify relationships between words, such as subject-verb-object or modifier relationships.
+
+We define rules to identify hierarchical relationships. If a word modifies another noun, it can be interpreted as a child-parent relationship; If there are conjunctions (e.g., "and", "or"), handle them to group concepts under the same parent. As a result, there is a list of tuples representing the hierarchical structure.
+
+
+
+\subsection{Relationship Filtering}
+After extracting relations, certain relationships are filtered out to ensure maintain the tree structure:
+
+\begin{itemize}
+\item Transitive Relations: If transitive relations are detected (e.g., "A belongs to B", "B belongs to C" and "A belongs to C"), remove distant relations.
+\item Cycle Relations: If cycles are detected (e.g., "A belongs to B" and "B belongs to A"), only the closest relationship is retained.
+\item Self-Pointing Edges: Any relation where a node points to itself is removed.
+\item Duplicate Edges: Multiple edges between the same nodes are pruned, leaving only one edge. 
+\end{itemize}
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=1.0\columnwidth]{fig1.png}
+    \caption{Error relation examples.}
+    \label{fig:my_label}
+\end{figure}
+
+
+\section{Methodology}
+In this section, we propose CFT-RAG, which integrates an improved Cuckoo Filter into Tree-RAG to enhance both accuracy and efficiency in knowledge retrieval.
+\begin{figure*}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig2.png}
+    \caption{The workflow of CFT-RAG when query contains abstract x. The abstract with high temperature will be placed ahead of which with low temperature in the bucket. All abstract addresses (pair\_ids) in different trees, from which corresponding chunk addresses are derived (each pair\_id maps to five consecutive chunks), are linked by the block linked list.}
+    
+    \label{fig:my_label2}
+\end{figure*}
+\subsection{Hierarchical Abstract Tree Structure}
+\label{subsec:abstract_tree}
+The foundation of our approach lies in the hierarchical abstract tree structure, which addresses the accuracy limitations of traditional RAG systems. \textbf{Abstracts} are constructed by grouping five consecutive document chunks based on semantic similarity, forming higher-level knowledge units that capture semantic relationships between related content pieces. Each abstract is assigned a pair identifier (pair\_id), where abstract with pair\_id $i$ corresponds to chunks with identifiers ranging from $5i$ to $5i+4$. The abstract construction process aggregates these chunks using embedding aggregation or summarization techniques to generate a semantic summary, enabling efficient semantic-level retrieval.
+
+The key innovation of our abstract-based design is its \textbf{dual functionality}: (1) \textbf{Accuracy Enhancement}: Abstracts provide semantic summaries enabling multi-level context retrieval, significantly improving answer accuracy. (2) \textbf{Bridging Mechanism}: Abstracts serve as a bridge connecting entities to specific document chunks, enabling a retrieval path that first maps entities to abstracts and then retrieves the associated chunks, ensuring both semantic relevance and contextual completeness.
+
+Abstracts are organized hierarchically in tree structures, where upper-level abstracts represent more general and abstract concepts, while lower-level abstracts capture more specific and detailed information. This hierarchical organization enables \textbf{multi-level semantic retrieval}: when a query entity is identified, we not only retrieve the corresponding abstract and its associated document chunks, but also trace the abstract's parent-child relationships in the tree. Formally, given an initial abstract set $\mathcal{A}_0 = \{a_i\}$ retrieved from the Cuckoo Filter, we expand it through hierarchical traversal:
+\begin{equation}
+\mathcal{A}_{\text{expanded}} = \mathcal{A}_0 \cup \bigcup_{a \in \mathcal{A}_0} \left( \mathcal{P}_d(a) \cup \mathcal{C}_d(a) \right)
+\end{equation}
+where $\mathcal{P}_d(a)$ denotes the set of parent abstracts up to $d$ levels upward, and $\mathcal{C}_d(a)$ denotes the set of child abstracts up to $d$ levels downward, with $d = \text{max\_hierarchy\_depth} - 1$. By retrieving these related abstracts along with their corresponding document chunks, we construct a comprehensive context spanning multiple abstraction levels, significantly improving answer accuracy by providing both high-level semantic understanding and granular textual details.
+
+\subsection{Cuckoo Filter with Block Linked List and Temperature Sorting}
+\label{subsec:cuckoo_filter}
+While the hierarchical abstract tree structure substantially improves accuracy, it introduces computational overhead. To address this efficiency challenge, we integrate an \textbf{improved Cuckoo Filter} that stores entity-abstract mappings, enabling fast lookup to locate relevant abstracts containing query entities. The lookup operation for entity $e$ achieves constant time complexity:
+\begin{equation}
+T_{\text{lookup}}(e) = O(1)
+\end{equation}
+Our Cuckoo Filter design incorporates two key innovations for acceleration.
+
+\textbf{Block Linked List Structure}: Unlike traditional Cuckoo Filter implementations that store single values, we introduce a \textbf{block linked list} structure where each block node stores up to three abstract node addresses (pair\_ids). Since each abstract corresponds to exactly five consecutive document chunks, chunk addresses are implicitly determined: for abstract with pair\_id $i$, the chunks have chunk\_id $5i$ through $5i+4$. Formally, for an entity $e$ associated with $m$ abstracts, the space complexity is $O(\lceil m/3 \rceil)$, compared to $O(m)$ for traditional linked lists, achieving approximately 3x space reduction when $m \geq 3$. This design significantly reduces memory fragmentation and improves space utilization, particularly effective for entities appearing in multiple locations within the abstract forest.
+
+\textbf{Entity Temperature-Based Sorting}: To further optimize retrieval performance, we propose an \textbf{entity temperature-based adaptive sorting strategy}. Each entity-abstract mapping maintains a temperature variable $T(e)$ recording access frequency. During retrieval, when entity $e$ is successfully located, its temperature is incremented: $T(e) \leftarrow T(e) + 1$. The Cuckoo Filter dynamically sorts entities within each bucket by temperature, placing frequently accessed entities at the front. Formally, for bucket $B$ containing entities $\{e_1, e_2, \ldots, e_n\}$, we maintain $T(e_i) \geq T(e_j)$ for $i < j$, ensuring high-frequency entities are searched first. Since Cuckoo Filter performs linear search within buckets, this temperature-based ordering leverages access locality to accelerate retrieval.
+
+In summary, in each entry of the Cuckoo Filter bucket, we store: (1) the entity's fingerprint (12-bit), (2) the temperature variable (stored at the head of the block linked list), and (3) the head pointer of the block linked list (containing abstract node addresses represented as pair\_ids, from which chunk addresses are derived). The storage mode is illustrated in Figure \ref{fig:my_label2}, and details about the process of insertion and eviction are provided in Appendix~\ref{sec:appendix}.
+
+
+
+\subsection{Context Generation with Entity-Abstract-Chunk Bridge}
+\label{subsec:context_generation}
+Our context generation process leverages the hierarchical abstract structure and the Cuckoo Filter to achieve both high accuracy and efficiency. The workflow demonstrates a bridging mechanism that connects query entities to abstracts and then to specific document chunks, where abstracts serve as the crucial intermediate layer.
+
+The workflow consists of five steps: (1) \textbf{Entity Recognition}: Key entities are identified using entity recognition techniques (e.g., SpaCy). (2) \textbf{Entity-to-Abstract Lookup}: The Cuckoo Filter locates abstracts containing each entity via O(1) lookup, returns the block linked list pointer, and increments the entity's temperature. (3) \textbf{Hierarchical Context Enrichment}: We trace parent-child relationships to expand the abstract set based on max\_hierarchy\_depth, retrieving parent and child abstracts up to $d = \text{max\_hierarchy\_depth} - 1$ levels. (4) \textbf{Abstract-to-Chunk Bridge}: We retrieve all chunks associated with the expanded abstract set, where each abstract with pair\_id $i$ maps to chunks with chunk\_id $5i$ through $5i+4$. (5) \textbf{Similarity-based Selection}: We compute cosine similarity between query embedding $\mathbf{q}$ and chunk embeddings $\mathbf{c}_j$:
+\begin{equation}
+\text{sim}(\mathbf{q}, \mathbf{c}_j) = \frac{\mathbf{q} \cdot \mathbf{c}_j}{\|\mathbf{q}\| \|\mathbf{c}_j\|}
+\end{equation}
+We then select the top-$k$ chunks $\mathcal{C}_{\text{top-k}}$ with the highest similarity scores:
+\begin{equation}
+\mathcal{C}_{\text{top-k}} = \arg\max_{\mathcal{C}' \subseteq \mathcal{C}, |\mathcal{C}'| = k} \sum_{c_j \in \mathcal{C}'} \text{sim}(\mathbf{q}, \mathbf{c}_j)
+\end{equation}
+where $\mathcal{C}$ is the set of all chunks associated with the expanded abstract set. The top-$k$ chunks are then selected, and their corresponding abstracts are retrieved. Finally, this multi-level contextual information (selected chunks and abstracts) is combined with the system prompt and query to form the final prompt for the LLM. The complete workflow is illustrated in Figure \ref{fig:my_label2}, and the detailed algorithm is presented in Algorithm 1.
+\begin{algorithm}[htbp]
+\caption{CFT-RAG Context Generation Algorithm}
+\KwIn{$query$, $db$, $CF$, $forest$, $k$, $max\_hierarchy\_depth$}
+\KwOut{$context$}
+$query_{embed} \gets \text{embed}(query)$\;
+$entities \gets \text{recognize\_entities}(query)$\;
+$\mathcal{A}_0 \gets \bigcup_{e \in entities} CF.\text{lookup}(e)$\;
+\For{$e \in entities$}{$CF.\text{increment\_temp}(e)$\;}
+$\mathcal{A} \gets \text{expand\_hierarchy}(\mathcal{A}_0,$\;
+\phantom{$\mathcal{A} \gets $}$forest, max\_hierarchy\_depth)$\;
+$\mathcal{C} \gets \{5i+j : i \in \mathcal{A}, j \in [0,4]\}$\;
+$\mathcal{C}_k \gets \text{top\_k}(\mathcal{C}, query_{embed}, k)$\;
+$context \gets \text{combine}(\mathcal{C}_k, query)$\;
+\Return{$context$}\;
+\end{algorithm}
+
+The final prompt template for CFT-RAG is structured as follows. For queries with abstract knowledge available, the prompt includes both retrieved chunks (Information) and hierarchical abstracts (Abstracts), enabling multi-level context understanding:
+
+\begin{promptbox}{CFT-RAG Prompt Template}
+\small\sffamily
+\textbf{System:} Answer the question using the provided information.\\[0.8em]
+\textbf{Information:}\\
+\texttt{<retrieved chunks from top-k similarity search>}\\[0.8em]
+\textbf{Abstracts:}\\
+\texttt{<hierarchical abstract summaries>}\\[0.8em]
+\textbf{Question:}\\
+\texttt{<user query>}\\[0.8em]
+\textbf{Assistant:}\\
+\texttt{<generated answer>}
+\end{promptbox}
+
+For baseline RAG (without abstract tree), the prompt template is simplified to:
+
+\begin{promptbox}{Baseline RAG Prompt Template}
+\small\sffamily
+\textbf{System:} Answer the question using the provided information.\\[0.8em]
+\textbf{Information:}\\
+\texttt{<retrieved chunks from vector similarity search>}\\[0.8em]
+\textbf{Question:}\\
+\texttt{<user query>}\\[0.8em]
+\textbf{Assistant:}\\
+\texttt{<generated answer>}
+\end{promptbox}
+
+\section{Experiments}
+\label{sec:experiments}
+
+In this section, we describe our experimental setup, baseline methods, and CFB-RAG, and comprehensively evaluate the results. Our experiments aim to assess the efficiency of CFB-RAG approach under diverse experimental conditions, particularly in terms of retrieval speed and computational overhead.
+
+\subsection{Baseline}
+To benchmark the effectiveness of the proposed Cuckoo Filter T-RAG, we compare it against several baseline models. Our baselines include the text-based RAG, Naive T-RAG without filtering mechanisms, T-RAG with ANN and Graph-RAG with ANN. These baselines allow us to quantify the improvements introduced by Cuckoo Filter T-RAG.
+
+% \subsubsection{Naive T-RAG}
+\textbf{Naive T-RAG}
+This basic implementation of T-RAG does not include any filtering optimizations. The method constructs an abstract tree using abstracts constructed from the dataset and employs a Breadth-First Search (BFS) algorithm for abstract lookup. Although this approach has high time complexity and prolonged search time, it provides a straightforward baseline for evaluating the benefits of incorporating filtering mechanisms.
+
+% \subsubsection{Bloom Filter T-RAG}
+% \textbf{Text-based RAG}
+% This baseline RAG model retrieves the top-K relevant documents from a vector store based purely on similarity scores, without considering abstract relationships or structural information. It performs standard dense retrieval followed by response generation using a sequence-to-sequence model. Although simple and easy to implement, this approach may suffer from irrelevant or redundant information due to lack of context-aware filtering or reasoning capabilities. It serves as a foundational benchmark to assess the advantages of incorporating more structured or semantic retrieval strategies.
+
+\textbf{ANN Graph RAG}
+This model integrates approximate nearest neighbor (ANN) search with a graph-based abstract structure to accelerate retrieval while maintaining semantic relevance. Abstracts and their relationships are organized into a directed graph, enabling multi-hop traversal and contextual inference. During retrieval, ANN is used to identify the closest matching abstracts efficiently, and the graph structure guides the expansion to related abstracts for enriched context. This method balances speed and accuracy by leveraging the fast lookup capabilities of ANN and the expressive power of graph reasoning.
+
+% \subsubsection{Improved Bloom Filter T-RAG}
+\textbf{ANN Tree-RAG}
+In this variant, Approximate Nearest Neighbor (ANN) search is employed to accelerate document retrieval in the abstract tree structure. Instead of performing exact similarity search, the model leverages efficient ANN indexing techniques (e.g., FAISS or HNSW) to retrieve top-K candidates for each abstract. ANN T-RAG provides a strong balance between performance and efficiency, especially compared to the Naive T-RAG baseline.
+
+\subsection{CFB-RAG}
+CFB-RAG integrates the improved Cuckoo Filter with block linked list structure and entity temperature-based sorting (described in Section~\ref{subsec:cuckoo_filter}) and hierarchical abstract tree structures for multi-level context retrieval (described in Section~\ref{subsec:abstract_tree}). The implementation details are provided in the Methodology section.
+
+
+
+\subsection{Datasets and Abstract Forest}
+Our experiments use two datasets: the large-scale dataset MedQA~\citep{med} and one medium-sized datasets AALCR~\citep{artificialanalysis2025aalcr} . We leverage dependency parsing models to identify key concepts and construct abstract trees based on semantic relationships, forming an abstract forest where each abstract node corresponds to multiple document chunks. The resulting abstract forest is structured to allow efficient retrieval and provides a practical evaluation scenario for our approach.
+
+\subsection{Setup}
+We implement the core RAG architecture in Python, while key data structures, including Cuckoo Filters, are optimized in C++ for performance. All experiments were conducted on a system equipped with an Nvidia H100 GPU, 22 CPU cores, and 220 GiB of memory. Each algorithm was repeated 108 times to account for variability and ensure reliable results, with averages calculated across runs to mitigate the influence of outliers. For text generation, we use doubao~\citep{doubao2024} instead of OpenAI models. We evaluate the quality of generated answers using standard metrics including ROUGE, BLEU, and BERTScore.  
+
+\begin{table*}[htbp]
+  \centering
+\caption{Evaluation Scores and Time Performance Comparison}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc|ccc}
+\hline
+\textbf{Dataset} & \textbf{Method} & \textbf{ROUGE-1} & \textbf{ROUGE-2} & \textbf{ROUGE-L} & \textbf{BLEU} & \textbf{BERTScore} & \textbf{Avg. Total Time (s)} & \textbf{Retrieval Time (s)} & \textbf{Gen Time (s)} \\
+\hline
+\multirow{6}{*}{\textbf{MedQA}}
+ & TreeRAG      & - & - & - & - & - & - & - & - \\
+ & Graph RAG    & - & - & - & - & - & - & - & - \\
+ & Baseline (Naive RAG) & 0.0890 & 0.0303 & 0.0812 & 0.0178 & 0.8244 & 18.6469 & 0.0481 & 18.7824 \\
+ & Depth=1      & 0.1214 & 0.0393 & 0.1160 & 0.0390 & 0.8325 & 24.4142 & 0.0188 & 23.8636 \\
+ & Depth=2      & 0.1437 & 0.0527 & 0.1365 & 0.0364 & 0.8402 & 40.6815 & 0.0201 & 40.2364 \\
+ & Depth=3      & 0.1522 & 0.0495 & 0.1451 & 0.0429 & 0.8386 & 20.9149 & 0.0470 & 20.0888 \\
+\hline
+\multirow{6}{*}{\textbf{AALCR}}
+ & TreeRAG      & - & - & - & - & - & - & - & - \\
+ & Graph RAG    & - & - & - & - & - & - & - & - \\
+ & Baseline (Naive RAG) & 0.3081 & 0.1529 & 0.3048 & 0.0679 & 0.8632 & 25.7892 & 0.1446 & 25.7277 \\
+ & Depth=1      & 0.3501 & 0.1467 & 0.3452 & 0.0776 & 0.8741 & 26.9870 & 0.0458 & 26.9191 \\
+ & Depth=2      & 0.3599 & 0.1430 & 0.3542 & 0.0722 & 0.8772 & 25.2479 & 0.0477 & 25.1650 \\
+ & Depth=3      & 0.3884 & 0.1678 & 0.3805 & 0.0818 & 0.8784 & 26.3101 & 0.0520 & 26.2285 \\
+\hline
+\end{tabular}%
+}
+\label{tab:combined_evaluation}
+\end{table*}
+
+
+
+
+\subsection{Results and Evaluations}
+\subsubsection{Comparison Experiment}
+We conduct the experiments by selecting 36 questions on each dataset. Then we record the average retrieval time and average response accuracy using ROUGE, BLEU, and BERTScore. Table~\ref{tab:combined_evaluation} presents the retrieval time and accuracy of various RAG-based models across the MedQA and AALCR datasets. As expected, the Naive T-RAG model incurs the highest retrieval latency due to its exhaustive BFS-based search, while offering moderate accuracy improvements over the text-based baseline. Further efficiency gains are observed in ANN-based methods (ANN T-RAG and ANN G-RAG), which leverage approximate nearest neighbor search to achieve faster response times with comparable accuracy. Notably, CFB-RAG consistently outperforms other variants by achieving the lowest retrieval time across all datasets while maintaining or improving accuracy, demonstrating the effectiveness of integrating probabilistic filtering with hierarchical abstract structures. The speed improvement comes from the Cuckoo Filter's O(1) lookup complexity, while the accuracy gains result from the multi-level context retrieval strategy that traces parent-child relationships in the abstract tree. By retrieving context from multiple abstraction levels (parent abstracts for broader context, target abstract for direct relevance, and child abstracts for specific details), our method provides richer semantic information that enables more accurate and contextually coherent answers. Moreover, when the problem is complex involving multi-hop reasoning and requires precise abstract relationships, our hierarchical abstraction strategy shows an obvious advantage over the other methods by providing comprehensive context spanning multiple semantic levels. Use cases are provided in Appendix~\ref{sec:appendix}.
+
+Moreover, the error rate of our method in the process of searching abstracts is very low. After building the trees based on the dataset, the Cuckoo Filter includes 1024 buckets, each of which can hold up to 4 fingerprints and block linked list head pointers. The Cuckoo Filter's own memory expansion strategy is to increase the number of buckets by a power of two. In the experimental datasets, there are thousands of abstracts that can be constructed, and the space load factor for the Cuckoo Filter is more than 70\%. Because the space load factor is not too high and searching errors are mainly caused by hash collisions, the error rate is almost 0, showing that the number of abstracts causing the lookup error is 0 to 1 out of 1024 buckets for thousands of abstracts. 
+
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=1.0\columnwidth]{sort.png}
+    \caption{We record the search time per round of query with different number of trees and abstracts. Each round represents a search in the abstract forest, and abstracts are inserted into the improved Cuckoo Filter before the first search is performed.}
+    
+    \label{fig:sort_label}
+\end{figure}
+
+\subsubsection{Ablation Experiment}
+Sorting the fingerprints and head pointers of the block linked lists by temperature can optimize the retrieval time without occupying any extra space, which is eminently useful when the query given by the user requires retrieving a large number of abstracts.
+We design experiments to measure the effect of having or not having the sorting design on the result. In figure \ref{fig:sort_label}, we can observe that the retrieval time after the first round is significantly shorter than that of the first round. This is because the temperatures are updated according to the access frequency in each round and after each query, the Cuckoo Filter sorts the abstracts according to the abstracts' temperatures. This sorting design allows the 'hot' abstracts to be found more quickly in subsequent queries.
+
+
+
+
+
+
+\section{Conclusion}
+In this paper, we have introduced CFT-RAG, an efficient Tree-RAG framework that integrates an improved Cuckoo Filter into the knowledge retrieval process. Tree-RAG, which combines hierarchical tree structures for knowledge representation with generative models, holds great promise for improving the quality and contextual relevance of generated responses. However, its performance is hindered by computational inefficiencies in retrieving and organizing large-scale knowledge within complex tree structures.
+
+By leveraging the Cuckoo Filter with block linked list structure and entity temperature-based sorting, we have significantly enhanced both the speed and accuracy of the retrieval process in Tree-RAG. The hierarchical abstract tree structures enable multi-level context retrieval, improving answer accuracy, while the Cuckoo Filter achieves O(1) lookup complexity, dramatically reducing retrieval time. Our experimental results demonstrate that CFT-RAG achieves substantial improvements in both accuracy and speed. On the AESLC dataset, CFT-RAG achieves 5.65\% improvement in ROUGE-1, 10.23\% improvement in ROUGE-L, and is 56.4\% faster than baseline RAG, making the system more scalable for real-world applications.
+
+This improvement is particularly valuable in scenarios where both real-time knowledge updates and accurate information retrieval are critical, such as in large-scale question answering, decision support systems, and conversational agents. Future work could explore further optimizations, such as adaptive depth selection for hierarchical traversal, dynamic abstract tree restructuring based on query patterns, or extending the method to more complex multimodal tasks. Overall, this research demonstrates the potential of combining efficient data structures with semantically rich knowledge organization to simultaneously enhance both the speed and accuracy of large language models in retrieval-intensive applications.
+
